@@ -632,7 +632,7 @@
     cursor: pointer;
     transition: background 0.12s;
   }
-  .result-item:hover:not(.kbd-active) {
+  .search-modal:not(.keyboard-nav-mode) .result-item:hover:not(.kbd-active) {
     background: rgba(173, 187, 227, 0.20);
   }
   /* keyboard-navigation active highlight */
@@ -653,7 +653,8 @@
     user-select: none;
     white-space: nowrap;
   }
-  .result-item.kbd-active .enter-badge { display: block; }
+  .search-modal.keyboard-nav-mode .result-item.kbd-active .enter-badge { display: block; }
+  .search-modal:not(.keyboard-nav-mode) .enter-badge { display: none !important; }
   /* Ask AI label styling (inside section-label) */
   .ask-ai-dot   { color: var(--gray-300); margin: 0 3px; }
   .ask-ai-sub   { color: var(--gray-400); font-weight: 400; }
@@ -709,7 +710,7 @@
     cursor: pointer;
     background: #ffffff;
   }
-  .modal-footer:hover:not(.kbd-active) {
+  .search-modal:not(.keyboard-nav-mode) .modal-footer:hover:not(.kbd-active) {
     background: rgba(173, 187, 227, 0.20);
   }
   .footer-link {
@@ -1232,6 +1233,7 @@
   let currentQuery = '';
   let navItems     = [];   // flat list of all navigable items in current view
   let activeIndex  = -1;  // keyboard-highlighted item
+  let pointerNavHover = false; // true while cursor is over a navigable row/footer
 
   const overlay  = document.getElementById('overlay');
   const modal       = document.getElementById('searchModal');
@@ -1496,12 +1498,13 @@
      HIGHLIGHT  &  HEIGHT
   ═══════════════════════════════════════════════ */
   function updateHighlight() {
+    const showKeyboardFocus = !pointerNavHover;
     // Check both header zone and results zone for navigable items
     modal.querySelectorAll('.result-item[data-nav]').forEach(el => {
-      el.classList.toggle('kbd-active', parseInt(el.dataset.nav) === activeIndex);
+      el.classList.toggle('kbd-active', showKeyboardFocus && parseInt(el.dataset.nav) === activeIndex);
     });
     const advIdx = navItems.findIndex(n => n.type === 'advanced');
-    footer.classList.toggle('kbd-active', advIdx >= 0 && activeIndex === advIdx);
+    footer.classList.toggle('kbd-active', showKeyboardFocus && advIdx >= 0 && activeIndex === advIdx);
   }
 
   function animateToFitHeight() {
@@ -1551,6 +1554,7 @@
   function openSearch() {
     if (isOpen) return;
     isOpen = true;
+    modal.classList.remove('keyboard-nav-mode');
 
     // Reset to zero state (renderZeroState sets activeIndex and navItems correctly)
     renderZeroState();
@@ -1605,6 +1609,7 @@
   function closeSearch() {
     if (!isOpen) return;
     isOpen = false;
+    modal.classList.remove('keyboard-nav-mode');
 
     input.blur();
     clearTimeout(resultsTimer);
@@ -1655,6 +1660,7 @@
     const q = input.value;
     currentQuery = q;
     activeIndex = 0; // reset to first row on every keystroke
+    pointerNavHover = false; // typing always returns control to keyboard flow
 
     if (q.trim() === '') {
       results.classList.remove('visible');
@@ -1662,6 +1668,41 @@
     } else {
       results.classList.add('visible');
       renderTypingState(q.trim());
+    }
+  });
+
+  // Hover sets keyboard anchor to hovered item, but keeps hover visuals only.
+  modal.addEventListener('mousemove', (e) => {
+    if (!isOpen) return;
+    if (modal.classList.contains('keyboard-nav-mode')) {
+      modal.classList.remove('keyboard-nav-mode');
+    }
+    const row = e.target.closest('.result-item[data-nav]');
+    if (row) {
+      const nav = parseInt(row.dataset.nav);
+      if (!Number.isNaN(nav)) activeIndex = nav;
+      pointerNavHover = true;
+      updateHighlight();
+      return;
+    }
+    if (e.target.closest('#modalFooter')) {
+      const advIdx = navItems.findIndex(n => n.type === 'advanced');
+      if (advIdx >= 0) activeIndex = advIdx;
+      pointerNavHover = true;
+      updateHighlight();
+      return;
+    }
+    if (pointerNavHover) {
+      pointerNavHover = false;
+      updateHighlight();
+    }
+  });
+
+  modal.addEventListener('mouseleave', () => {
+    if (!isOpen) return;
+    if (pointerNavHover) {
+      pointerNavHover = false;
+      updateHighlight();
     }
   });
 
@@ -1681,6 +1722,8 @@
     if (e.metaKey && e.key === 'ArrowDown') {
       // ⌘↓ — jump straight to "Go to advanced search"
       e.preventDefault();
+      modal.classList.add('keyboard-nav-mode');
+      pointerNavHover = false;
       if (navItems.length > 0) {
         activeIndex = navItems.length - 1;
         updateHighlight();
@@ -1688,6 +1731,8 @@
       }
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
+      modal.classList.add('keyboard-nav-mode');
+      pointerNavHover = false;
       if (navItems.length > 0) {
         activeIndex = Math.min(activeIndex + 1, navItems.length - 1);
         updateHighlight();
@@ -1695,6 +1740,8 @@
       }
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
+      modal.classList.add('keyboard-nav-mode');
+      pointerNavHover = false;
       if (navItems.length > 0) {
         activeIndex = Math.max(activeIndex - 1, 0);
         updateHighlight();
